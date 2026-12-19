@@ -189,4 +189,101 @@ func _input(event):
 func set_status(message):
     if status_label:
         status_label.text = message
+        
+# =================================
+# MOBILE 3D STUDIO - EDIT MODE
+# =================================
+
+enum EditMode {
+    OBJECT,
+    VERTEX,
+    EDGE,
+    FACE
+}
+
+var edit_mode = EditMode.OBJECT
+var edit_mesh: MeshInstance3D
+var vertex_positions: PackedVector3Array = []
+var selected_vertex := -1
+
+func enter_edit_mode():
+    if not selected:
+        set_status("Select an object first")
+        return
+
+    if not selected.mesh is ArrayMesh:
+        set_status("Preparing mesh for editing")
+        convert_to_editable_mesh()
+
+    edit_mesh = selected
+    edit_mode = EditMode.VERTEX
+    load_vertices()
+    set_status("Edit Mode: Vertex")
+
+func convert_to_editable_mesh():
+    var arrays = selected.mesh.surface_get_arrays(0)
+    var editable = ArrayMesh.new()
+    editable.add_surface_from_arrays(
+        Mesh.PRIMITIVE_TRIANGLES,
+        arrays
+    )
+    selected.mesh = editable
+
+func load_vertices():
+    vertex_positions.clear()
+
+    if not edit_mesh:
+        return
+
+    var arrays = edit_mesh.mesh.surface_get_arrays(0)
+    var vertices = arrays[Mesh.ARRAY_VERTEX]
+
+    if vertices:
+        vertex_positions = vertices
+
+func set_edit_mode(mode):
+    edit_mode = mode
+
+    match mode:
+        EditMode.VERTEX:
+            set_status("Vertex selection mode")
+        EditMode.EDGE:
+            set_status("Edge selection mode")
+        EditMode.FACE:
+            set_status("Face selection mode")
+
+func move_selected_vertex(offset: Vector3):
+    if selected_vertex < 0:
+        set_status("Select a vertex first")
+        return
+
+    vertex_positions[selected_vertex] += offset
+    rebuild_edit_mesh()
+
+func delete_selected_vertex():
+    if selected_vertex < 0:
+        set_status("Select a vertex first")
+        return
+
+    set_status("Vertex deletion requires rebuilding connected faces")
+
+func rebuild_edit_mesh():
+    var arrays = edit_mesh.mesh.surface_get_arrays(0)
+    arrays[Mesh.ARRAY_VERTEX] = vertex_positions
+
+    var new_mesh = ArrayMesh.new()
+    new_mesh.add_surface_from_arrays(
+        Mesh.PRIMITIVE_TRIANGLES,
+        arrays
+    )
+
+    edit_mesh.mesh = new_mesh
+    set_status("Mesh updated")
+
+func exit_edit_mode():
+    edit_mode = EditMode.OBJECT
+    selected_vertex = -1
+    edit_mesh = null
+    set_status("Object Mode")
+
 
