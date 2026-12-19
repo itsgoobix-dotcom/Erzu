@@ -21,6 +21,21 @@ const TEXT := Color("#edf1f7")
 func _ready():
     setup_world()
     build_interface()
+    
+var edit_button = Button.new()
+edit_button.text = "EDIT MODE"
+edit_button.position = Vector2(15, 250)
+edit_button.size = Vector2(140, 45)
+root.add_child(edit_button)
+edit_button.pressed.connect(enter_edit_mode)
+
+var object_button = Button.new()
+object_button.text = "OBJECT MODE"
+object_button.position = Vector2(165, 250)
+object_button.size = Vector2(140, 45)
+root.add_child(object_button)
+object_button.pressed.connect(exit_edit_mode)
+
     update_camera()
     set_status("Ready - Add an object!")
 
