@@ -1,0 +1,375 @@
+MOBILE 3D STUDIO — GITHUB STARTER SOURCE
+========================================
+
+Create a GitHub repository named Mobile-3D-Studio, then add these files at the repository root. This is a Godot 4 GDScript starter project.
+After downloading, you can open/import project.godot in Godot 4.
+
+========================================================================
+FILE: README.txt
+========================================================================
+
+# Mobile 3D Studio — first prototype
+
+## Requirements
+- Godot 4 Android Editor (standard GDScript build; no C#).
+- For on-device APK export, install the Godot Android Build Environment (GABE) companion app if your Godot version uses Gradle export.
+
+## Import
+1. Extract this ZIP into a folder named `Mobile_3D_Studio`.
+2. Open Godot Android Editor.
+3. Choose Import and select `project.godot` from this folder.
+4. Open the project and press Run (triangle).
+
+## Prototype controls
+- Use the top Add menu to add Cube, Sphere, Cylinder or Capsule.
+- Drag in the central viewport to orbit the camera.
+- Use mouse wheel if a mouse is connected to zoom.
+- Tap near an object to select it.
+- Bottom buttons apply small Move, Rotate and Scale steps, or Delete.
+
+## Important prototype notes
+This is a first interactive prototype, not a Blender replacement yet.
+It currently uses primitive meshes and basic transforms. Mesh vertex/edge/face editing,
+sculpting, materials UI, project serialization and OBJ/GLB/STL import/export are later milestones.
+The viewport uses a lightweight compatibility renderer for broader Android support.
+
+If the Godot Android Editor reports a script error, copy the exact error text and send it back
+so the script can be corrected for your installed Godot version.
+
+
+========================================================================
+FILE: project.godot
+========================================================================
+
+; Engine configuration file.
+config_version=5
+
+[application]
+config/name="Mobile 3D Studio"
+run/main_scene="res://Main.tscn"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/default_filters/use_nearest_mipmap_filter=false
+
+[display]
+window/size/viewport_width=900
+window/size/viewport_height=1600
+window/handheld/orientation=1
+
+
+========================================================================
+FILE: Main.tscn
+========================================================================
+
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Main.gd" id="1"]
+
+[node name="Mobile3DStudio" type="Node3D"]
+script = ExtResource("1")
+
+
+========================================================================
+FILE: Main.gd
+========================================================================
+
+extends Node3D
+
+# Mobile 3D Studio — first prototype.
+# Built with Godot 4.x and standard GDScript; no external assets required.
+
+var camera: Camera3D
+var objects_root: Node3D
+var selected: MeshInstance3D
+var status_label: Label
+var object_count := 0
+var orbit_y := 0.65
+var orbit_x := -0.35
+var camera_distance := 7.0
+var last_touch := Vector2.ZERO
+var dragging := false
+var touch_start := Vector2.ZERO
+
+const BG := Color("#171a22")
+const PANEL := Color("#242936")
+const ACCENT := Color("#55c7a5")
+const TEXT := Color("#edf1f7")
+
+func _ready() -> void:
+    _setup_world()
+    _build_interface()
+    _update_camera()
+    _set_status("Ready • Add an object to begin")
+
+func _setup_world() -> void:
+    var env := WorldEnvironment.new()
+    var environment := Environment.new()
+    environment.background_mode = Environment.BG_COLOR
+    environment.background_color = BG
+    environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    environment.ambient_light_color = Color(0.72, 0.76, 0.88)
+    environment.ambient_light_energy = 0.65
+    env.environment = environment
+    add_child(env)
+
+    var key := DirectionalLight3D.new()
+    key.rotation_degrees = Vector3(-48, -32, 0)
+    key.light_energy = 1.25
+    add_child(key)
+
+    objects_root = Node3D.new()
+    objects_root.name = "Objects"
+    add_child(objects_root)
+
+    # A subtle floor grid made from thin lines.
+    var grid := MeshInstance3D.new()
+    var im := ImmediateMesh.new()
+    im.surface_begin(Mesh.PRIMITIVE_LINES)
+    for i in range(-10, 11):
+        var c := Color(0.30, 0.35, 0.43, 0.55) if i == 0 else Color(0.22, 0.26, 0.33, 0.45)
+        im.surface_set_color(c)
+        im.surface_add_vertex(Vector3(i, -1.02, -10))
+        im.surface_add_vertex(Vector3(i, -1.02, 10))
+        im.surface_add_vertex(Vector3(-10, -1.02, i))
+        im.surface_add_vertex(Vector3(10, -1.02, i))
+    im.surface_end()
+    grid.mesh = im
+    add_child(grid)
+
+    camera = Camera3D.new()
+    camera.current = true
+    add_child(camera)
+
+func _build_interface() -> void:
+    var layer := CanvasLayer.new()
+    add_child(layer)
+    var root := Control.new()
+    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    root.mouse_filter = Control.MOUSE_FILTER_PASS
+    layer.add_child(root)
+
+    var top := _panel(root, Vector2(12, 12), Vector2(-12, 66), true)
+    var brand := Label.new()
+    brand.text = "◈  MOBILE 3D STUDIO"
+    brand.add_theme_font_size_override("font_size", 17)
+    brand.add_theme_color_override("font_color", TEXT)
+    brand.position = Vector2(14, 8)
+    brand.size = Vector2(260, 42)
+    top.add_child(brand)
+
+    var add_menu := OptionButton.new()
+    add_menu.add_item("+ Add", 0)
+    add_menu.add_item("Cube", 1)
+    add_menu.add_item("Sphere", 2)
+    add_menu.add_item("Cylinder", 3)
+    add_menu.add_item("Capsule", 4)
+    add_menu.position = Vector2(255, 7)
+    add_menu.size = Vector2(112, 42)
+    add_menu.item_selected.connect(_on_add_selected)
+    top.add_child(add_menu)
+
+    var reset_btn := _button(top, "Home", Vector2(375, 7), Vector2(72, 42))
+    reset_btn.pressed.connect(_reset_camera)
+
+    var bottom := _panel(root, Vector2(12, -174), Vector2(-12, -12), true)
+    bottom.anchor_top = 1.0
+    bottom.anchor_bottom = 1.0
+    bottom.offset_top = -174
+    bottom.offset_bottom = -12
+    bottom.add_theme_constant_override("corner_radius", 14)
+
+    status_label = Label.new()
+    status_label.text = "Ready"
+    status_label.position = Vector2(12, 5)
+    status_label.size = Vector2(350, 24)
+    status_label.add_theme_font_size_override("font_size", 12)
+    status_label.add_theme_color_override("font_color", Color("#b9c3d4"))
+    bottom.add_child(status_label)
+
+    var row_y := 36.0
+    var names := ["Move", "Rotate", "Scale", "Delete"]
+    for i in range(names.size()):
+        var b := _button(bottom, names[i], Vector2(8 + i * 91, row_y), Vector2(84, 43))
+        match i:
+            0: b.pressed.connect(func(): _transform_selected(Vector3(0, 0.25, 0), "move"))
+            1: b.pressed.connect(func(): _transform_selected(Vector3(0, 15, 0), "rotate"))
+            2: b.pressed.connect(func(): _transform_selected(Vector3(0.15, 0.15, 0.15), "scale"))
+            3: b.pressed.connect(_delete_selected)
+
+    var hint := Label.new()
+    hint.text = "Drag to orbit  •  Pinch / scroll to zoom  •  Tap an object to select"
+    hint.position = Vector2(14, -202)
+    hint.anchor_top = 1.0
+    hint.anchor_bottom = 1.0
+    hint.size = Vector2(380, 24)
+    hint.add_theme_font_size_override("font_size", 11)
+    hint.add_theme_color_override("font_color", Color("#b9c3d4"))
+    root.add_child(hint)
+
+func _panel(parent: Control, pos: Vector2, end: Vector2, top_panel: bool) -> Panel:
+    var p := Panel.new()
+    p.position = pos
+    p.size = Vector2(0, 54)
+    p.anchor_right = 1.0
+    p.offset_right = end.x
+    p.add_theme_stylebox_override("panel", _style(PANEL, 14))
+    parent.add_child(p)
+    return p
+
+func _style(color: Color, radius: int) -> StyleBoxFlat:
+    var s := StyleBoxFlat.new()
+    s.bg_color = color
+    s.corner_radius_top_left = radius
+    s.corner_radius_top_right = radius
+    s.corner_radius_bottom_left = radius
+    s.corner_radius_bottom_right = radius
+    s.content_margin_left = 6
+    s.content_margin_right = 6
+    return s
+
+func _button(parent: Control, label: String, pos: Vector2, size: Vector2) -> Button:
+    var b := Button.new()
+    b.text = label
+    b.position = pos
+    b.size = size
+    b.add_theme_font_size_override("font_size", 13)
+    b.add_theme_color_override("font_color", TEXT)
+    b.add_theme_stylebox_override("normal", _style(Color("#343d4d"), 9))
+    b.add_theme_stylebox_override("pressed", _style(ACCENT.darkened(0.25), 9))
+    b.add_theme_stylebox_override("hover", _style(Color("#46546a"), 9))
+    parent.add_child(b)
+    return b
+
+func _on_add_selected(index: int) -> void:
+    if index == 0:
+        return
+    var mesh: PrimitiveMesh
+    var label := ""
+    match index:
+        1:
+            mesh = BoxMesh.new()
+            label = "Cube"
+        2:
+            mesh = SphereMesh.new()
+            label = "Sphere"
+        3:
+            mesh = CylinderMesh.new()
+            label = "Cylinder"
+        4:
+            mesh = CapsuleMesh.new()
+            label = "Capsule"
+        _:
+            return
+    _add_mesh(mesh, label)
+
+func _add_mesh(mesh: PrimitiveMesh, label: String) -> void:
+    object_count += 1
+    var item := MeshInstance3D.new()
+    item.mesh = mesh
+    item.name = "%s_%d" % [label, object_count]
+    item.position = Vector3(float((object_count - 1) % 3) * 1.35 - 1.35, 0, 0)
+    var mat := StandardMaterial3D.new()
+    var palette := [Color("#55c7a5"), Color("#6e9cff"), Color("#f0b35b"), Color("#d58bea")]
+    mat.albedo_color = palette[(object_count - 1) % palette.size()]
+    mat.metallic = 0.12
+    mat.roughness = 0.48
+    item.material_override = mat
+    objects_root.add_child(item)
+    _select(item)
+    _set_status("Created %s" % item.name)
+
+func _select(item: MeshInstance3D) -> void:
+    if is_instance_valid(selected) and selected.material_override is StandardMaterial3D:
+        selected.material_override = selected.material_override.duplicate()
+        selected.material_override.albedo_color = selected.material_override.albedo_color
+    selected = item
+    if is_instance_valid(selected):
+        _set_status("Selected: " + selected.name)
+
+func _transform_selected(amount: Vector3, mode: String) -> void:
+    if not is_instance_valid(selected):
+        _set_status("Add or select an object first")
+        return
+    match mode:
+        "move":
+            selected.position += amount
+        "rotate":
+            selected.rotate_y(deg_to_rad(amount.y))
+        "scale":
+            selected.scale += amount
+    _set_status("%s: %s" % [mode.capitalize(), selected.name])
+
+func _delete_selected() -> void:
+    if not is_instance_valid(selected):
+        _set_status("Nothing selected")
+        return
+    var old_name := selected.name
+    selected.queue_free()
+    selected = null
+    _set_status("Deleted " + old_name)
+
+func _reset_camera() -> void:
+    orbit_y = 0.65
+    orbit_x = -0.35
+    camera_distance = 7.0
+    _update_camera()
+
+func _update_camera() -> void:
+    var target := Vector3(0, 0, 0)
+    var direction := Vector3(
+        sin(orbit_y) * cos(orbit_x),
+        sin(orbit_x),
+        cos(orbit_y) * cos(orbit_x)
+    )
+    camera.position = target + direction * camera_distance
+    camera.look_at(target, Vector3.UP)
+
+func _input(event: InputEvent) -> void:
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            touch_start = event.position
+            last_touch = event.position
+            dragging = event.position.y > 85 and event.position.y < get_viewport().get_visible_rect().size.y - 205
+        else:
+            if dragging and touch_start.distance_to(event.position) < 18:
+                _try_select_at(event.position)
+            dragging = false
+    elif event is InputEventScreenDrag and dragging:
+        orbit_y -= event.relative.x * 0.008
+        orbit_x = clamp(orbit_x - event.relative.y * 0.008, -1.35, 1.35)
+        _update_camera()
+    elif event is InputEventMouseButton and event.pressed:
+        if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+            camera_distance = max(2.0, camera_distance - 0.5)
+            _update_camera()
+        elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+            camera_distance = min(18.0, camera_distance + 0.5)
+            _update_camera()
+    elif event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+        orbit_y -= event.relative.x * 0.008
+        orbit_x = clamp(orbit_x - event.relative.y * 0.008, -1.35, 1.35)
+        _update_camera()
+
+func _try_select_at(screen_pos: Vector2) -> void:
+    var origin := camera.project_ray_origin(screen_pos)
+    var direction := camera.project_ray_normal(screen_pos)
+    var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0)
+    # Primitive meshes are selectable through a simple projected-distance test.
+    var best: MeshInstance3D = null
+    var best_distance := 0.8
+    for child in objects_root.get_children():
+        if child is MeshInstance3D:
+            var point := camera.unproject_position(child.global_position)
+            var d := point.distance_to(screen_pos)
+            if d < best_distance:
+                best_distance = d
+                best = child
+    if is_instance_valid(best):
+        _select(best)
+
+func _set_status(message: String) -> void:
+    if is_instance_valid(status_label):
+        status_label.text = message
+
